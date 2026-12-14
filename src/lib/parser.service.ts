@@ -58,8 +58,11 @@ export function parseTikTokVideo(
 
   const media: any[] = [];
 
-  // Video hinzufügen nur wenn URL existiert, sonst als Image
-  const videoUrl = data.video?.download_addr?.url_list?.[0] || "";
+  // play_addr = clean video, download_addr = video WITH TikTok watermark (has_watermark: true).
+  // Some posts have no download_addr at all, so never rely on it to detect a video.
+  const cleanUrl = data.video?.play_addr?.url_list?.[0] || "";
+  const wmUrl = data.video?.download_addr?.url_list?.[0] || "";
+  const videoUrl = cleanUrl || wmUrl;
   if (videoUrl) {
     media.push({
       id: `${data.aweme_id}`,
@@ -73,7 +76,7 @@ export function parseTikTokVideo(
       has_audio: !!audioUrl,
       video_duration: (data.video?.duration || 0) / 1000,
       audio_url: audioUrl,
-      wm_url: data.video?.download_addr?.url_list?.[1] || "",
+      wm_url: wmUrl,
     });
   } else if (data.video && (!data.image_post_info?.images?.length || data.image_post_info.images.length === 0)) {
     media.push({

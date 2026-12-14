@@ -7,14 +7,16 @@ import { TikItem } from '../types/type';
 })
 export class TikTokService {
   private readonly baseUrl = 'https://api22-normal-c-alisg.tiktokv.com';
+  // Per request instead of http.setHeader('*', ...): the latter is global for the whole
+  // native plugin and would leak into every other http call of the app.
+  private readonly headers = {
+    'Accept-Encoding': 'deflate',
+    'User-Agent': 'okhttp/3.14.9',
+  };
   private http: HTTP;
 
   constructor() {
     this.http = new HTTP();
-
-    // Default-Header setzen
-    this.http.setHeader('*', 'Accept-Encoding', 'deflate');
-    this.http.setHeader('*', 'User-Agent', 'okhttp/3.14.9');
   }
 
   private async getTikId(url: string): Promise<string | null> {
@@ -26,6 +28,7 @@ export class TikTokService {
 
     try {
       const resp = await this.http.sendRequest(url, {
+        headers: this.headers,
         method: 'get',
         serializer: 'utf8',
       });
@@ -59,7 +62,7 @@ export class TikTokService {
    * @param delayMs
    * @returns A promise that resolves to a tuple containing the tiktok ID and the list of videos, or null if the tiktok ID is not found or the data is invalid.
    */
-  async fetchTikList(url: string, retries = 3, delayMs = 1000): Promise<[TikItem['aweme_id'], TikItem[]] | null> {
+  async fetchTikList(url: string, retries = 3, delayMs = 2000): Promise<[TikItem['aweme_id'], TikItem[]] | null> {
     const tikId = await this.getTikId(url);
     if (!tikId) return null;
 
@@ -68,6 +71,7 @@ export class TikTokService {
         const resp = await this.http.sendRequest(
           `${this.baseUrl}/aweme/v1/feed/`,
           {
+            headers: this.headers,
             method: 'options',
             serializer: 'urlencoded',
             params: {
@@ -79,7 +83,17 @@ export class TikTokService {
           }
         );
 
-        const data = JSON.parse(resp.data) as { aweme_list?: TikItem[] };
+        let data: { aweme_list?: TikItem[] } | undefined;
+        try {
+          data = JSON.parse(resp.data);
+        } catch {
+          // e.g. plain text "ratelimit triggered" -> treat like HTTP 429
+          if (attempt < retries) {
+            await new Promise(r => setTimeout(r, delayMs * Math.pow(2, attempt)));
+            continue;
+          }
+          throw { status: 429, error: String(resp.data).slice(0, 200) };
+        }
         if (data?.aweme_list) return [tikId, data.aweme_list];
         return null;
 
